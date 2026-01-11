@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+.build/
+Apps/
+*.app
+dist/
+.env
+.swiftpm/
+UserInterfaceState.xcuserstate
+Breakpoints_v2.xcbkptlist

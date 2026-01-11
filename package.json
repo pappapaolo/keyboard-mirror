@@ -1,0 +1,17 @@
+{
+  "name": "keyboard-mirror",
+  "version": "1.0.0",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron /Users/paolopuglielli/.gemini/antigravity/scratch/keyboard-mirror",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "electron": "^39.2.7",
+    "uiohook-napi": "^1.5.4"
+  }
+}

@@ -1,0 +1,154 @@
+body {
+  background: transparent;
+  /* Allows vibrancy to show through */
+  color: white;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  overflow: hidden;
+  margin: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  /* Center vertically and horizontally */
+  height: 100vh;
+  width: 100vw;
+}
+
+/* Container to scale content */
+.keyboard {
+  /* No background here - we rely on the native window vibrancy */
+  background: transparent;
+  padding: 0;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  /* Fixed size reference - will execute scale transform in JS if needed,
+     but flex+vh/vw is better for fluid.
+     Given specific key sizes, we'll transform-scale the whole container. */
+  transform-origin: center center;
+}
+
+.row {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+}
+
+.key {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #444;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: bold;
+  transition: all 0.05s;
+}
+
+.key.active {
+  transform: scale(0.95);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+  color: black;
+}
+
+/* Prevent text selection during drag */
+.keyboard,
+.key,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Base Finger Colors (Matched to Reference Image) */
+
+/* Green: Pinkies & Modifiers */
+.pinky-left,
+.tab,
+.caps,
+.shift,
+.ctrl,
+.option,
+.command,
+.enter,
+.delete,
+.pinky-right {
+  background: #a5d6a7;
+  /* Light Green */
+  color: #333;
+}
+
+/* Yellow: Ring Fingers */
+.ring-left,
+.ring-right {
+  background: #fff59d;
+  /* Yellow */
+  color: #333;
+}
+
+/* Orange: Middle Fingers */
+.middle-left,
+.middle-right {
+  background: #ffcc80;
+  /* Orange */
+  color: #333;
+}
+
+/* Blue/Teal: Left Index (4,5,R,T,F,G,V,B) */
+.index-left {
+  background: #80cbc4;
+  /* Teal */
+  color: #333;
+}
+
+/* Purple/Pink: Right Index (6,7,Y,U,H,J,N,M) */
+.index-right {
+  background: #ce93d8;
+  /* Purple/Pink */
+  color: #333;
+}
+
+/* Red: Spacebar */
+.space {
+  width: 250px;
+  background: #ef5350;
+}
+
+/* Active State */
+.key.active {
+  filter: brightness(1.2) saturate(1.2);
+  transform: scale(0.95);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.4);
+  font-weight: 900;
+  color: black;
+}
+
+/* Special Keys Sizing */
+.tab,
+.caps,
+.shift,
+.ctrl,
+.option,
+.command,
+.enter,
+.delete {
+  width: auto;
+  min-width: 50px;
+  padding: 0 10px;
+}
+
+/* Interactive elements must be non-draggable to receive clicks? 
+   Actually for a visualizer we want to drag everywhere EXCEPT maybe buttons if we had them.
+   But keys are just visual. So dragging ANYWHERE is fine?
+   User said "whenever drag... it gets selected". text-selection is off now.
+   User said "nothing is draggable". 
+   Let's make the WHOLE thing draggable.
+*/
+
+.key {
+  /* Keys can be dragged too, why not? It makes moving easier.
+     Unless we want them to click? We don't have click actions really.
+     Let's leave them draggable so the whole block moves. */
+  /* -webkit-app-region: no-drag; */
+}
