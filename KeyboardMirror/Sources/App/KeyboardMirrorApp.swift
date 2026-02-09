@@ -14,55 +14,24 @@ struct KeyboardMirrorApp: App {
 
 class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window: NSWindow!
+    private let pidFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".keyboard_mirror.pid")
+    private let bundleID = "com.paolopuglielli.keyboardmirror.v2"
+    private var toggleSignalSource: DispatchSourceSignal?
+    private var keyboardToggleObserver: NSObjectProtocol?
+    private let hotkeyManager = GlobalHotkeyManager()
+    private var isOverlayVisible = true
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // 0. Permission Check - Handled by KeyboardMonitor with polling
-        // No blocking alert here.
-
-
-        // 1. Single Instance Check (Robust PID File + Bundle Check)
-        let pidFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".keyboard_mirror.pid")
-        
-        // A. Check for existing instance via PID file (Most Reliable for Toggling)
-        if let data = try? Data(contentsOf: pidFile),
-           let pidString = String(data: data, encoding: .utf8),
-           let pid = Int32(pidString.trimmingCharacters(in: .whitespacesAndNewlines)) {
-            
-            // Check if this PID is actually running
-            let app = NSRunningApplication(processIdentifier: pid)
-            if let runningApp = app, runningApp.isTerminated == false {
-                 print("Found existing instance (PID: \(pid)). Toggling OFF.")
-                 runningApp.terminate()
-                 
-                 // If it refuses to die, force it
-                 DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
-                     if !runningApp.isTerminated {
-                         kill(pid, SIGKILL)
-                     }
-                 }
-                 
-                 // Remove PID file and Exit Self
-                 try? FileManager.default.removeItem(at: pidFile)
-                 NSApp.terminate(nil)
-                 return
-            }
+        if handOffToExistingInstanceIfNeeded() {
+            NSApp.terminate(nil)
+            return
         }
-        
-        // B. Secondary Check: Bundle ID (Fallback)
-        let bundleID = "com.paolopuglielli.keyboardmirror.v2"
-        let runningApps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+
+        setupSignalToggle()
+        observeKeyboardToggleShortcut()
+        hotkeyManager.startToggleHotkey()
+
         let myPID = ProcessInfo.processInfo.processIdentifier
-        
-        for app in runningApps {
-            if app.processIdentifier != myPID {
-                 print("Found instance via Bundle ID (PID: \(app.processIdentifier)). Terminating.")
-                 app.terminate()
-                 NSApp.terminate(nil)
-                 return
-            }
-        }
-        
-        // C. If we are here, we are the new instance (Toggle ON). Write our PID.
         try? "\(myPID)".write(to: pidFile, atomically: true, encoding: .utf8)
         
         // 2. Create Borderless Window (Transparent)
@@ -87,7 +56,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // 4. Window Behavior
         window.level = .floating
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.isMovableByWindowBackground = true
+        window.animationBehavior = .none
+        // window.isMovableByWindowBackground = true // Handled by MovableWindow for snapping support
         
         // Extra Transparency Settings
         window.titlebarAppearsTransparent = true
@@ -131,7 +101,74 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         
         window.setFrame(NSRect(x: currentFrame.minX, y: currentFrame.minY, width: width, height: height), display: true)
         
-        window.orderFront(nil)
+        setWindowVisible(window, visible: true)
+    }
+
+    private func handOffToExistingInstanceIfNeeded() -> Bool {
+        let myPID = ProcessInfo.processInfo.processIdentifier
+
+        // Fast path: use PID file and signal running instance to toggle visibility.
+        if let data = try? Data(contentsOf: pidFile),
+           let pidString = String(data: data, encoding: .utf8),
+           let pid = Int32(pidString.trimmingCharacters(in: .whitespacesAndNewlines)),
+           pid != myPID,
+           let existing = NSRunningApplication(processIdentifier: pid),
+           !existing.isTerminated {
+            kill(pid, SIGUSR1)
+            return true
+        }
+
+        // Fallback for stale/missing pid files.
+        let runningApps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        for app in runningApps where app.processIdentifier != myPID && !app.isTerminated {
+            kill(app.processIdentifier, SIGUSR1)
+            return true
+        }
+
+        return false
+    }
+
+    private func setupSignalToggle() {
+        signal(SIGUSR1, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+        source.setEventHandler { [weak self] in
+            self?.toggleWindowVisibility()
+        }
+        source.resume()
+        toggleSignalSource = source
+    }
+
+    private func observeKeyboardToggleShortcut() {
+        keyboardToggleObserver = NotificationCenter.default.addObserver(
+            forName: .toggleKeyboardMirrorWindow,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.toggleWindowVisibility()
+        }
+    }
+
+    private func toggleWindowVisibility() {
+        guard let window else { return }
+        if isOverlayVisible {
+            setWindowVisible(window, visible: false)
+        } else {
+            setWindowVisible(window, visible: true)
+        }
+    }
+
+    private func setWindowVisible(_ window: NSWindow, visible: Bool) {
+        isOverlayVisible = visible
+
+        if visible {
+            // Keep the window ordered when showing to avoid compositor/setup work.
+            window.orderFrontRegardless()
+            window.ignoresMouseEvents = false
+            window.alphaValue = 1.0
+        } else {
+            window.ignoresMouseEvents = true
+            window.alphaValue = 0.0
+        }
     }
     
     // Enforce Aspect Ratio manually using LINEAR FORMULA
@@ -149,37 +186,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
              if url.host == "toggle" {
-                 if let window = self.window {
-                     if window.isVisible {
-                         window.orderOut(nil)
-                     } else {
-                         // Do not steal focus ("makeKey"). Just show the window.
-                         window.orderFront(nil)
-                     }
-                 }
+                 toggleWindowVisibility()
              }
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        let pidFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".keyboard_mirror.pid")
-        try? FileManager.default.removeItem(at: pidFile)
+        toggleSignalSource?.cancel()
+        toggleSignalSource = nil
+        hotkeyManager.stop()
+        if let observer = keyboardToggleObserver {
+            NotificationCenter.default.removeObserver(observer)
+            keyboardToggleObserver = nil
+        }
+        removeOwnedPIDFile()
     }
 
+    private func removeOwnedPIDFile() {
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        if let data = try? Data(contentsOf: pidFile),
+           let pidString = String(data: data, encoding: .utf8),
+           let pid = Int32(pidString.trimmingCharacters(in: .whitespacesAndNewlines)),
+           pid == myPID {
+            try? FileManager.default.removeItem(at: pidFile)
+        }
+    }
 }
 
-class MovableWindow: NSWindow {
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-    
-
-    
-    override func keyDown(with event: NSEvent) {
-        // Handle Cmd+Q explicitly since we are blocking standard processing
-        if event.keyCode == 12 && event.modifierFlags.contains(.command) {
-            NSApp.terminate(nil)
-            return
-        }
-        // Swallow all other events to prevent system beep
-    }
+extension Notification.Name {
+    static let toggleKeyboardMirrorWindow = Notification.Name("ToggleKeyboardMirrorWindow")
 }
